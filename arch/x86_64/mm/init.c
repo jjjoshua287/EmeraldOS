@@ -29,6 +29,8 @@ static unsigned int next_early_pgt;
 
 unsigned long page_size_mask = 1UL << PG_LEVEL_2M;
 
+unsigned long page_size_mask = 1UL << PG_LEVEL_2M;
+
 unsigned long min_pfn_mapped = 0;
 unsigned long max_low_pfn_mapped = 0;
 unsigned long max_pfn_mapped = 0;
@@ -74,6 +76,19 @@ void update_mapped_pfn_ranges(unsigned long start_pfn, unsigned long end_pfn)
 	}
 }
 
+void update_mapped_pfn_ranges(unsigned long start_pfn, unsigned long end_pfn)
+{
+	if (end_pfn > max_pfn_mapped)
+		max_pfn_mapped = end_pfn;
+
+	unsigned long lowmem = (1UL << (32 - PAGE_SHIFT));
+	if (start_pfn < lowmem) {
+		unsigned long low_pfn = min(end_pfn, lowmem);
+		if (low_pfn > max_low_pfn_mapped)
+			max_low_pfn_mapped = low_pfn;
+	}
+}
+
 struct map_range {
 	phys_addr_t start;
 	phys_addr_t end;
@@ -82,10 +97,14 @@ struct map_range {
 
 /* split a range into a page and tell the caller if it needs split again */
 static bool split_range(struct map_range *map, phys_addr_t limit)
+static bool split_range(struct map_range *map, phys_addr_t limit)
 {
+	phys_addr_t end = 0;
 	phys_addr_t end = 0;
 	unsigned long page_size = PAGE_SIZE;
 	unsigned long size = map->end - map->start;
+	if (size < PAGE_SIZE)
+		return false;
 	if (size < PAGE_SIZE)
 		return false;
 
@@ -104,8 +123,16 @@ static bool split_range(struct map_range *map, phys_addr_t limit)
 			map->end = min(end, limit);
 			return true;
 		}
+
+		/* Split unaligned 2 MiB / 1 GiB section into 4 KiBs */
+		if (size >= PMD_SIZE) {
+			end = ALIGN(map->start, PMD_SIZE);
+			map->end = min(end, limit);
+			return true;
+		}
 	}
 
+	if (IS_ALIGNED(map->end, page_size))
 	if (IS_ALIGNED(map->end, page_size))
 		return false;
 	
@@ -114,27 +141,37 @@ static bool split_range(struct map_range *map, phys_addr_t limit)
 		map->end = limit;
 		return false;
 	}
+	if (map->end >= limit) {
+		map->end = limit;
+		return false;
+	}
 	return true;
 }
 
+/* setup the direct mapping of physical memory at PAGE_OFFSET */
 /* setup the direct mapping of physical memory at PAGE_OFFSET */
 phys_addr_t init_memory_mapping(phys_addr_t start, phys_addr_t end, 
 				pgprot_t prot)
 {
 	struct map_range map = { start, end, page_size_mask };
 
-	printk("init_memory_mapping: [mem 0x%016lx-0x%016lx]\n", 
+	printk("init_memory_mapping: [mem 0x%016lx-0x%016lx]\n",
 		start, end - 1);
 	
 	bool split = true;
 	while (split) {
 		split = split_range(&map, end);
-		map.start = init_kernel_phys_mapping(map.start, map.end, 
+		map.start = init_kernel_phys_mapping(map.start, map.end,
 						     map.page_size_mask, 
 						     prot);
 		map.end = end;
 	};
+		map.end = end;
+	};
 
+	unsigned long end_pfn = map.start >> PAGE_SHIFT;
+	update_mapped_pfn_ranges(start >> PAGE_SHIFT, end_pfn);
+	return map.end;
 	unsigned long end_pfn = map.start >> PAGE_SHIFT;
 	update_mapped_pfn_ranges(start >> PAGE_SHIFT, end_pfn);
 	return map.end;
@@ -146,7 +183,9 @@ static void init_mem_map(void)
 	for_each_mem_region(rgn) {
 		phys_addr_t start = PAGE_ALIGN(rgn->base);
 		phys_addr_t end = PAGE_ALIGN_DOWN(rgn->base + rgn->size);
+		phys_addr_t end = PAGE_ALIGN_DOWN(rgn->base + rgn->size);
 		
+		if (start < end)
 		if (start < end)
 			init_memory_mapping(start, end, PAGE_KERNEL);
 	}
