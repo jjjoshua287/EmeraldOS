@@ -121,6 +121,11 @@ static inline pud_t pud_clear_flags(pud_t pud, pudval_t clear)
 	return native_make_pud(val & ~clear);
 }
 
+static inline bool pte_none(pte_t pte)
+{
+	return (pte_val(pte) == 0);
+}
+
 /*
  * Check various bits of page tables
  * - assumes pte_present() is true
@@ -249,6 +254,10 @@ static inline unsigned long pgd_pfn(pgd_t pgd)
 	return (val & PTE_PFN_MASK) >> PTE_PFN_SHIFT;
 }
 
+#define pte_pgprot(x) __pgprot(pte_flags(x))
+#define pmd_pgprot(x) __pgprot(pmd_flags(x))
+#define pud_pgprot(x) __pgprot(pud_flags(x))
+
 /*
  * Functions for getting the index of a PGD/PUD/PMD/PTE given a virtual addr.
  */
@@ -290,6 +299,16 @@ static inline pte_t pte_mkwrite(pte_t pte)
 static inline pte_t pte_mkexec(pte_t pte)
 {
 	return pte_clear_flags(pte, _PAGE_NX);
+}
+
+static inline pte_t pte_mkhuge(pte_t pte)
+{
+	return pte_set_flags(pte, _PAGE_PS);
+}
+
+static inline pte_t pte_clrhuge(pte_t pte)
+{
+	return pte_clear_flags(pte, _PAGE_PS);
 }
 
 static inline pmd_t pmd_wrprotect(pmd_t pmd)

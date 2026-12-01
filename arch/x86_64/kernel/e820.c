@@ -160,7 +160,7 @@ static unsigned long e820_end_pfn(unsigned long limit_pfn)
 	if (last_pfn > max_arch_pfn)
 		last_pfn = max_arch_pfn;
 
-	printk("last pfn = %#lx, max_pfn = %#lx\n", last_pfn, max_arch_pfn);
+	printk("last pfn = %#lx, max_arch_pfn = %#lx\n", last_pfn, max_arch_pfn);
 	return last_pfn;
 }
 

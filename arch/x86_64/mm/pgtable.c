@@ -55,6 +55,10 @@ phys_addr_t map_pte_range(pte_t *pte_page, phys_addr_t paddr, phys_addr_t paddr_
 
 	for (; i < PTRS_PER_PTE && paddr < paddr_end; i++, pte++, paddr = paddr_next) {
 		paddr_next = (paddr & PAGE_MASK) + PAGE_SIZE;
+		
+		// check if somebody preset this, they probably know what they're doing
+		if (!pte_none(*pte))
+			continue;
 
 		set_pte(pte, pfn_pte(paddr >> PAGE_SHIFT, prot));
 		paddr_last = (paddr & PAGE_MASK) + PAGE_SIZE;
@@ -72,6 +76,7 @@ phys_addr_t map_pmd_range(pmd_t *pmd_page, phys_addr_t paddr, phys_addr_t paddr_
 	for (; i < PTRS_PER_PMD && paddr < paddr_end; i++, paddr = paddr_next) {
 		pmd_t *pmd = pmd_page + pmd_index(paddr);
 		pte_t *pte;
+		pgprot_t new_prot = prot;
 
 		paddr_next = (paddr & PMD_MASK) + PMD_SIZE;
 		if (pmd_present(*pmd)) {
@@ -86,13 +91,8 @@ phys_addr_t map_pmd_range(pmd_t *pmd_page, phys_addr_t paddr, phys_addr_t paddr_
 			if (page_size_mask & (1UL << PG_LEVEL_2M)) {
 				paddr_last = paddr_next;
 				continue;
-			} else {
-				/* 
-				 * panic for debugging, should be split 
-				 * into multiple 4 KiB entries in the future
-				 */
-				panic("Requested page size doesn't match pmd\n", NULL);
 			}
+			new_prot = pte_pgprot(pte_clrhuge(*(pte_t *)pmd));
 		}
 
 		if (page_size_mask & (1UL << PG_LEVEL_2M)) {
@@ -102,7 +102,7 @@ phys_addr_t map_pmd_range(pmd_t *pmd_page, phys_addr_t paddr, phys_addr_t paddr_
 		}
 
 		pte = alloc_pgt();
-		paddr_last = map_pte_range(pte, paddr, paddr_end, prot);
+		paddr_last = map_pte_range(pte, paddr, paddr_end, new_prot);
 		pmd_populate_phys(pmd, table_pa(pte));
 	}
 	return paddr_last;
@@ -117,6 +117,7 @@ phys_addr_t map_pud_range(pud_t *pud_page, phys_addr_t paddr, phys_addr_t paddr_
 	for (; i < PTRS_PER_PUD && paddr < paddr_end; i++, paddr = paddr_next) {
 		pud_t *pud = pud_page + pud_index(paddr);
 		pmd_t *pmd;
+		pgprot_t new_prot = prot;
 
 		paddr_next = (paddr & PUD_MASK) + PUD_SIZE;
 		if (pud_present(*pud)) {
@@ -131,13 +132,8 @@ phys_addr_t map_pud_range(pud_t *pud_page, phys_addr_t paddr, phys_addr_t paddr_
 			if (page_size_mask & (1UL << PG_LEVEL_1G)) {
 				paddr_last = paddr_next;
 				continue;
-			} else {
-				/* 
-				 * panic for debugging, should be split 
-				 * into multiple 2 MiB entries in the future
-				 */
-				panic("Requested page size doesn't match pud\n", NULL);
 			}
+			new_prot = pte_pgprot(pte_clrhuge(*(pte_t *)pud));
 		}
 
 		if (page_size_mask & (1UL << PG_LEVEL_1G)) {
@@ -146,7 +142,7 @@ phys_addr_t map_pud_range(pud_t *pud_page, phys_addr_t paddr, phys_addr_t paddr_
 			continue;
 		}
 		pmd = alloc_pgt();
-		paddr_last = map_pmd_range(pmd, paddr, paddr_end, page_size_mask, prot);
+		paddr_last = map_pmd_range(pmd, paddr, paddr_end, page_size_mask, new_prot);
 		pud_populate_phys(pud, table_pa(pmd));
 	}
 	return paddr_last;
