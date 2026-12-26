@@ -1,11 +1,20 @@
 #ifndef EMERALD_MEMBLOCK_H
 #define EMERALD_MEMBLOCK_H
 
-#include <asm/pages.h>
+#include <asm/page.h>
 
 #include <emerald/types.h>
 #include <emerald/limits.h>
 #include <emerald/compiler.h>
+
+extern unsigned long min_low_pfn;
+extern unsigned long max_low_pfn;
+
+/* highest page */
+extern unsigned long max_pfn;
+
+/* highest possible page */
+extern unsigned long long max_possible_pfn;
 
 /* the initial number of memblock regions, can be increased dynamically */
 #define MEMBLOCK_INIT_REGIONS 128
@@ -110,15 +119,24 @@ static __always_inline int memblock_reserve(phys_addr_t base, phys_addr_t size)
 }
 
 /* add new memblock region reserved for kernel use */
-static __always_inline int memblock_reserve_kern(phys_addr_t base, phys_addr_t size)
+static __always_inline int memblock_reserve_kern(phys_addr_t base,
+						 phys_addr_t size)
 {
 	return __memblock_reserve(base, size, MEMBLOCK_RSVD_KERN);
 }
 
-void *memblock_phys_alloc(phys_addr_t size, phys_addr_t align,
-			  phys_addr_t start, phys_addr_t end);
+phys_addr_t memblock_phys_alloc_range(phys_addr_t size, phys_addr_t align,
+				      phys_addr_t start, phys_addr_t end);
 
-void memblock_phys_free(phys_addr_t base, phys_addr_t size);
+static __always_inline phys_addr_t memblock_phys_alloc(phys_addr_t size,
+						       phys_addr_t align)
+{
+	return memblock_phys_alloc_range(size, align, 0, 
+					 MEMBLOCK_ALLOC_ACCESSIBLE);
+}
+
+void *memblock_alloc_range(phys_addr_t size, phys_addr_t align,
+			   phys_addr_t start, phys_addr_t end);
 
 /**
  * memblock_alloc - allocate an contiguous block of memory during early boot
@@ -130,8 +148,10 @@ void memblock_phys_free(phys_addr_t base, phys_addr_t size);
  */
 static __always_inline void *memblock_alloc(phys_addr_t size, phys_addr_t align)
 {
-	return memblock_phys_alloc(size, align, 0, MEMBLOCK_ALLOC_ACCESSIBLE);
+	return memblock_alloc_range(size, align, 0, MEMBLOCK_ALLOC_ACCESSIBLE);
 }
+
+void memblock_phys_free(phys_addr_t base, phys_addr_t size);
 
 /**
  * memblock_free - free a contigous block of memory during early boot
@@ -148,7 +168,11 @@ static inline void memblock_set_curr_limit(phys_addr_t limit)
 	memblock.curr_limit = limit;
 }
 
+void memblock_trim_memory(phys_addr_t align);
+
 void memblock_allow_resize(void);
+void memblock_dump_all(void);
+void test_memblock_visual(void);
 
 void __next_mem_range(u64 *idx, struct memblock_type *type_a, 
 		      struct memblock_type *type_b, phys_addr_t *out_start,
@@ -191,6 +215,15 @@ void __next_mem_range(u64 *idx, struct memblock_type *type_a,
 	__for_each_mem_range((i), &memblock.memory, &memblock.reserved,	\
 			     (p_start), (p_end))
 
-void memblock_dump_all(void);
+#define __for_each_memblock_region(type, rgn)	\
+	for (rgn = type.regions;	\
+	     rgn < (type.regions + type.count);	\
+	     rgn++)
+
+#define for_each_mem_region(rgn)	\
+	__for_each_memblock_region(memblock.memory, rgn)
+
+#define for_each_rsvd_region(rgn)	\
+	__for_each_memblock_region(memblock.reserved, rgn)
 
 #endif 	/* EMERALD_MEMBLOCK_H */

@@ -3,14 +3,15 @@
 #include <emerald/runtime.h>
 #include <emerald/fbcon.h>
 
-#include <asm/pages.h>
+#include <asm/page.h>
+#include <asm/pgtable.h>
 #include <asm/setup.h>
-#include <asm/e820/types.h>
-#include <asm/e820/api.h>
+
+pmdval_t early_pmd_flags = _PAGE_KERNEL_LARGE & ~(_PAGE_GLOBAL | _PAGE_NX);
 
 #define EARLY_FB_VIRT_BASE ((void *)0xffffffffc0000000UL)
 
-extern u64 level2_fb_pgt_va[PT_ENTRIES];
+extern u64 level2_fb_pgt_va[PTRS_PER_PMD];
 
 void early_setup_framebuffer(struct screen_info *scr)
 {
@@ -18,8 +19,8 @@ void early_setup_framebuffer(struct screen_info *scr)
 	phys_addr_t offset = scr->lfb_base - phys_base;
 	size_t hpages = ALIGN(scr->lfb_size + offset, HPAGE_SIZE) / HPAGE_SIZE;
 	
-	for (size_t i = 0; i < hpages && i < PT_ENTRIES; i++)
-		level2_fb_pgt_va[i] = (phys_base + i * HPAGE_SIZE) | PTE_MMIO;
+	for (size_t i = 0; i < hpages && i < PTRS_PER_PMD; i++)
+		level2_fb_pgt_va[i] = (phys_base + i * HPAGE_SIZE) | __EARLY_PAGE_KERNEL_IO;
 	
 	/* Invalidate TLB */
 	asm volatile("movq %%cr3, %%rax\n\t"
@@ -40,12 +41,10 @@ int start_kernel(struct boot_info *boot);
 /* architecture-specific entry point for kernel */
 void x86_64_start_kernel(struct boot_info *boot)
 {
+	setup_gdt();
+
 	fixup_boot_info(boot);
 	init_fbcon(&boot->info);
-
-	setup_gdt();
-	setup_idt();
-	sanitize_e820_table(&boot->mem);
 
 	start_kernel(boot);
 }

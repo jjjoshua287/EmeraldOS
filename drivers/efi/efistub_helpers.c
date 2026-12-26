@@ -1,4 +1,4 @@
-#include <asm/e820/types.h>
+#include <asm/e820/api.h>
 
 #include <emerald/efi.h>
 #include <emerald/elf.h>
@@ -101,8 +101,6 @@ void *load_kernel(struct efi_boot_services *gBS, struct efi_memory_attribute_pro
 	return NULL;
 }
 
-void insert_e820_entry(struct e820_table *table, u64 addr, u64 size, enum e820_type type);
-
 /* Convert a memory map obtained from UEFI's GetMemoryMap to an E820 Memory Map */
 void efi_mmap_to_e820(const struct hw_memory_map *mmap, struct e820_table *out)
 {
@@ -116,8 +114,17 @@ void efi_mmap_to_e820(const struct hw_memory_map *mmap, struct e820_table *out)
 		u64 size = (u64)desc->NumberOfPages * EFI_PAGE_SIZE;
 		
 		switch (desc->Type) {
-		case EfiLoaderCode:
+		case EfiReservedMemoryType:
+		case EfiRuntimeServicesCode:
+		case EfiRuntimeServicesData:
+		case EfiMemoryMappedIO:
+		case EfiMemoryMappedIOPortSpace:
+		case EfiPalCode:
+			type = E820_TYPE_RESERVED;
+			break;
+		
 		case EfiLoaderData:
+		case EfiLoaderCode:
 		case EfiBootServicesCode:
 		case EfiBootServicesData:
 		case EfiConventionalMemory:
@@ -125,6 +132,10 @@ void efi_mmap_to_e820(const struct hw_memory_map *mmap, struct e820_table *out)
 				type = E820_TYPE_RAM;
 			else
 				type = E820_TYPE_RESERVED;
+			break;
+		
+		case EfiUnusableMemory:
+			type = E820_TYPE_UNUSABLE;
 			break;
 		case EfiACPIReclaimMemory:
 			type = E820_TYPE_ACPI;
@@ -135,14 +146,11 @@ void efi_mmap_to_e820(const struct hw_memory_map *mmap, struct e820_table *out)
 		case EfiPersistentMemory:
 			type = E820_TYPE_PMEM;
 			break;
-		case EfiUnusableMemory:
-			type = E820_TYPE_UNUSABLE;
-			break;
 		default:
-			type = E820_TYPE_RESERVED;
-			break;
+			/* EfiUnacceptedMemoryType falls here */
+			continue;
 		}
 
-		insert_e820_entry(out, desc->PhysicalStart, size, type);
+		e820_insert_entry(out, desc->PhysicalStart, size, type);
 	}
 }

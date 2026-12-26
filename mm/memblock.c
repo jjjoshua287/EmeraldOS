@@ -10,7 +10,13 @@
 #include <emerald/mm.h>
 
 #include <asm/bug.h>
-#include <asm/pages.h>
+#include <asm/page.h>
+
+unsigned long min_low_pfn;
+unsigned long max_low_pfn;
+
+unsigned long max_pfn;
+unsigned long long max_possible_pfn;
 
 static struct memblock_region memblock_mem_init_regions[MEMBLOCK_INIT_REGIONS];
 static struct memblock_region memblock_rerserved_init_regions[MEMBLOCK_INIT_REGIONS];
@@ -392,13 +398,13 @@ int __memblock_reserve(phys_addr_t base, phys_addr_t size, enum memblock_flags f
 }
 
 /**
- * memblock_discard - remove a memory region from a memory type
+ * memblock_remove_region - remove a memory region from a memory type
  * @type: memory type of the victim region
  * @idx: index of the victim region
  * 
  * removes the region at type->regions[idx] and shifts elements down
  */
-static void memblock_discard(struct memblock_type *type, int idx)
+static void memblock_remove_region(struct memblock_type *type, int idx)
 {
 	struct memblock_region *rgn = &type->regions[idx];
 	type->total_size -= rgn->size;
@@ -490,7 +496,7 @@ int memblock_remove_range(struct memblock_type *type, phys_addr_t base, phys_add
 			rgn->size = base - rbase;
 		} else if (rend <= end) {
 			/* entire region inside range */
-			memblock_discard(type, idx--);
+			memblock_remove_region(type, idx--);
 			continue;
 		} else {
 			/* range overlaps the higher section */
@@ -523,23 +529,73 @@ int memblock_remove(phys_addr_t base, phys_addr_t size)
 	return memblock_remove_range(type, base, size);
 }
 
-void *memblock_phys_alloc(phys_addr_t size, phys_addr_t align,
-			  phys_addr_t start, phys_addr_t end)
+/**
+ * memblock_phys_alloc_range: allocate contiguous range of memory
+ * @size: size of the area in bytes
+ * @align: alignment of the area
+ * @start: minimum physical address
+ * @end: maximum physical address, can be MEMBLOCK_ALLOC_ACCESSIBLE
+ * 
+ * Returns:
+ * The physical address of allocated region's start
+ * 0 on failure
+ */
+phys_addr_t memblock_phys_alloc_range(phys_addr_t size, phys_addr_t align,
+				      phys_addr_t start, phys_addr_t end)
 {
-	if (end == MEMBLOCK_ALLOC_ACCESSIBLE)
+	if (end == MEMBLOCK_ALLOC_ACCESSIBLE || end > memblock.curr_limit)
 		end = memblock.curr_limit;
 
 	phys_addr_t base = memblock_find_free_area(size, align, start, end);
-	if (base == 0)
+	if (base == 0 || __memblock_reserve(base, size, MEMBLOCK_RSVD_KERN))
+		return 0;
+	return base;
+}
+
+/**
+ * memblock_phys_alloc_range: allocate contiguous range of memory
+ * @size: size of the area in bytes
+ * @align: alignment of the area
+ * @start: minimum physical address
+ * @end: maximum physical address, can be MEMBLOCK_ALLOC_ACCESSIBLE
+ * 
+ * Returns:
+ * A virtual address of the region's start, NULL on failure.
+ */
+void *memblock_alloc_range(phys_addr_t size, phys_addr_t align, 
+			   phys_addr_t start, phys_addr_t end)
+{
+	phys_addr_t addr = memblock_phys_alloc_range(size, align, start, end);
+	if (addr == 0)
 		return NULL;
-	if (memblock_reserve_kern(base, size) < 0)
-		return NULL;
-	return phys_to_virt(base);
+	return phys_to_virt(addr);
 }
 
 void memblock_phys_free(phys_addr_t base, phys_addr_t size)
 {
 	memblock_remove_range(&memblock.reserved, base, size);
+}
+
+void memblock_trim_memory(phys_addr_t align)
+{
+	struct memblock_region *rgn;
+	for_each_mem_region(rgn) {
+		phys_addr_t orig_end = rgn->base + rgn->size;
+		phys_addr_t start = ALIGN(rgn->base, align);
+		phys_addr_t end = ALIGN_DOWN(orig_end, align);
+
+		if (start == rgn->base && end == orig_end)
+			continue;
+
+		if (start < end) {
+			rgn->base = start;
+			rgn->size = end - start;
+		} else {
+			memblock_remove_region(&memblock.memory, 
+					       rgn - memblock.memory.regions);
+			rgn--;
+		}
+	}
 }
 
 void memblock_allow_resize(void)

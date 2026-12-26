@@ -1,5 +1,7 @@
+#include <asm/setup.h>
 #include <asm/e820/api.h>
-#include <asm/pages.h>
+#include <asm/pgtable.h>
+#include <asm/page.h>
 
 #include <emerald/types.h>
 #include <emerald/runtime.h>
@@ -29,18 +31,33 @@ static void do_early_reserves(struct boot_info *boot)
 	memblock_reserve_kern((phys_addr_t)early_top_pgt, PT_SIZE);
 }
 
-static inline void do_alloc_test()
+static inline void report_nx()
 {
-	void *alloc = memblock_alloc(0xf, PAGE_SIZE);
-	printk("Allocated %d bytes at %p\n\n", 0xf, alloc);
+	if (init_nx())
+		printk("NX: OK\n");
+	else
+		printk("NX Support Missing!\n");
 }
 
 void setup_arch(struct boot_info *boot) 
 {
+	setup_idt();
+	report_nx();
+
 	do_early_reserves(boot);
-	e820_memblock_setup(&boot->mem);
+	e820_memory_setup(&boot->mem);
+
+	max_pfn = e820_max_pfn();
+	max_possible_pfn = max_pfn;
+	if (max_pfn > (1UL << (32 - PAGE_SHIFT)))
+		max_low_pfn = e820_max_low_pfn();
+	else
+		max_low_pfn = max_pfn;
+
+	e820_memblock_setup();	
+	init_mem_mapping();
 	memblock_set_curr_limit(EARLY_MAP_END);
 
-	/* BUG: This function is commented out to avoid a #PF. it will resolved once I get to doing that. */
+	/* ACPI isn't in the direct map yet, commented out to avoid a #PF */
 	//acpi_boot_init(boot->rsdp);
 }
