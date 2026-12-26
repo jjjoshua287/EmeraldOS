@@ -25,7 +25,6 @@ static bool acpi_validate_table(struct acpi_table_header *virt_hdr)
 
 static bool validate_rsdp(struct acpi_table_rsdp *rsdp)
 {
-	/* the memcmp function is what caused the Page Fault */
 	if (rsdp == NULL || memcmp(rsdp->signature, ACPI_SIG_RSDP, 8))
         	return false;
 

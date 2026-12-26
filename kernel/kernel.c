@@ -1,14 +1,12 @@
-#include <emerald/runtime.h>
 #include <emerald/kernel.h>
+#include <emerald/runtime.h>>
 #include <emerald/printk.h>
-
-#if CFG_PANIC
-#include <asm/bug.h>
-#endif
 
 #include <asm/setup.h>
 
+#if CFG_TEST
 #include "tests.h"
+#endif
 
 int kernel_main()
 {
@@ -26,6 +24,6 @@ int kernel_main()
 int start_kernel(struct boot_info *boot)
 {
 	setup_arch(boot);
-	kernel_main();
+	kernel_main(boot);
 	return 0;
 }
