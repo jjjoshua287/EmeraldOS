@@ -1,5 +1,5 @@
 #include <emerald/kernel.h>
-#include <emerald/runtime.h>>
+#include <emerald/runtime.h>
 #include <emerald/printk.h>
 
 #include <asm/setup.h>
@@ -8,7 +8,7 @@
 #include "tests.h"
 #endif
 
-int kernel_main()
+int kernel_main(void)
 {
 	printk("\nEmeraldOS Kernel v%s\n\n", KERNEL_VERSION);
 	
@@ -24,6 +24,6 @@ int kernel_main()
 int start_kernel(struct boot_info *boot)
 {
 	setup_arch(boot);
-	kernel_main(boot);
+	kernel_main();
 	return 0;
 }

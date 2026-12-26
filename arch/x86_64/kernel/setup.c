@@ -12,9 +12,6 @@
 extern unsigned char __kernel_start[];
 extern unsigned char __kernel_end[];
 
-extern u64 init_top_pgt[PT_ENTRIES];
-extern u64 early_top_pgt[PT_ENTRIES];
-
 void acpi_boot_init(void *sys_desc_ptr);
 
 static void do_early_reserves(struct boot_info *boot)
@@ -27,8 +24,8 @@ static void do_early_reserves(struct boot_info *boot)
 	memblock_reserve_kern(virt_to_phys(boot), sizeof(struct boot_info));
 	
 	/* reserve the boot page tables */
-	memblock_reserve_kern((phys_addr_t)init_top_pgt, PT_SIZE);
-	memblock_reserve_kern((phys_addr_t)early_top_pgt, PT_SIZE);
+	memblock_reserve_kern((phys_addr_t)init_top_pgt, PGD_SIZE);
+	memblock_reserve_kern((phys_addr_t)early_top_pgt, PGD_SIZE);
 }
 
 static inline void report_nx()
